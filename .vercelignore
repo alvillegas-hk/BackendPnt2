@@ -1,0 +1,13 @@
+venv/
+__pycache__/
+*.pyc
+.env
+sqlite.db
+*.db
+tests/
+scripts/
+MANUAL.pdf
+.pytest_cache/
+.env.local
+.env*.local
+.vercel

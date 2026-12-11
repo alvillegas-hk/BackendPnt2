@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from app.api.schemas.auth import RegisterRequest, LoginRequest, RefreshTokenRequest, AuthResponse, RegisterResponse
 from app.authentication_context.application.services.auth_service import AuthService
 from app.shared.api.dependencies import get_auth_service
@@ -107,6 +108,19 @@ async def login(request: LoginRequest, auth_service: AuthService = Depends(get_a
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
     except RateLimitError as e:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(e))
+    except OperationalError:
+        logger.exception("Login: no se pudo conectar a la base de datos")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El servicio no está disponible en este momento. Probá de nuevo en unos minutos."
+        )
+    except Exception:
+        # Por ejemplo, un usuario con datos inválidos en la base (rol desconocido)
+        logger.exception("Login: error inesperado")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="No se pudo iniciar sesión por un problema interno. Probá de nuevo más tarde."
+        )
 
 
 @router.post("/refresh", response_model=AuthResponse, summary="Refrescar token de acceso", description="🔐 Protegido | Renueva el token JWT expirado")

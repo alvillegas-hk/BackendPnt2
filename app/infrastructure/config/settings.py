@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 from functools import lru_cache
 
@@ -20,6 +21,19 @@ class Settings(BaseSettings):
     admin_password: str = "admin123"
 
     log_level: str = "INFO"
+
+    # Orígenes extra para CORS, separados por coma (ej. https://mi-front.vercel.app)
+    cors_origins: str = ""
+
+    @field_validator("database_url")
+    @classmethod
+    def usar_driver_psycopg(cls, v: str) -> str:
+        # Neon/Vercel entregan "postgres://" o "postgresql://"; SQLAlchemy necesita el driver psycopg 3.
+        if v.startswith("postgres://"):
+            v = "postgresql://" + v[len("postgres://"):]
+        if v.startswith("postgresql://"):
+            v = "postgresql+psycopg://" + v[len("postgresql://"):]
+        return v
 
     class Config:
         env_file = ".env"

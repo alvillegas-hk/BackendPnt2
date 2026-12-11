@@ -63,9 +63,13 @@ app.openapi = custom_openapi
 
 # Orígenes permitidos: el frontend en Railway y localhost (cualquier puerto) para pruebas.
 # Con allow_credentials=True no se puede usar "*": el navegador rechaza la respuesta.
+# Orígenes extra (por ejemplo el dominio de Vercel) se agregan con la variable
+# CORS_ORIGINS, separados por coma.
+_origenes_extra = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["https://frontendpnt2-production.up.railway.app"],
+    allow_origins=["https://frontendpnt2-production.up.railway.app", *_origenes_extra],
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
