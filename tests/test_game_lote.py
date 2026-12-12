@@ -268,3 +268,28 @@ class TestMigracionColumnas:
             columnas = {fila[1] for fila in conn.execute(text("PRAGMA table_info(game_sessions)"))}
         assert {"preguntas", "place_id", "locale"} <= columnas
         engine_viejo.dispose()
+
+    def test_agrega_y_completa_fechas_legibles_de_usuarios(self, tmp_path):
+        engine_viejo = create_engine(f"sqlite:///{tmp_path / 'viejo.db'}")
+        with engine_viejo.begin() as conn:
+            conn.execute(text(
+                'CREATE TABLE users (id VARCHAR(26) PRIMARY KEY, "createdAt" BIGINT, "lastLogin" BIGINT)'
+            ))
+            conn.execute(text("CREATE TABLE user_connection_logs (user_id VARCHAR(26), inicio_ms BIGINT, fin_ms BIGINT)"))
+            conn.execute(text("INSERT INTO users VALUES ('a', 1000, 2500), ('b', 1000, NULL), ('c', 1000, NULL)"))
+            conn.execute(text("INSERT INTO user_connection_logs VALUES ('b', 3000, 4000)"))
+
+        _agregar_columnas_faltantes(engine_viejo)
+        _agregar_columnas_faltantes(engine_viejo)
+
+        with engine_viejo.begin() as conn:
+            filas = conn.execute(text(
+                "SELECT fecha_hora_creacion, ultima_conexion FROM users ORDER BY id"
+            )).fetchall()
+        creada = "1970-01-01 00:00:01.000000"
+        assert [tuple(f) for f in filas] == [
+            (creada, "1970-01-01 00:00:02.500000"),
+            (creada, "1970-01-01 00:00:03.000000"),
+            (creada, None),
+        ]
+        engine_viejo.dispose()

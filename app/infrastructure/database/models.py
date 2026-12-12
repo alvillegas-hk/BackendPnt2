@@ -1,9 +1,14 @@
-from sqlalchemy import Column, String, Integer, BigInteger, Boolean, ForeignKey, DateTime, Text
+from sqlalchemy import Column, String, Integer, BigInteger, Boolean, ForeignKey, DateTime, Text, func
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import relationship
-from datetime import datetime
+from sqlalchemy.orm import relationship, validates
+from datetime import datetime, timezone
 
 Base = declarative_base()
+
+
+def _ms_a_fecha(ms: int) -> datetime:
+    """Convierte epoch en ms a fecha y hora en UTC."""
+    return datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
 
 
 class UserModel(Base):
@@ -19,6 +24,20 @@ class UserModel(Base):
     createdAt = Column(BigInteger, nullable=False)
     updatedAt = Column(BigInteger, nullable=False)
     lastLogin = Column(BigInteger, nullable=True)
+    # Las mismas fechas en formato legible (UTC). Se completan solas a partir de createdAt y lastLogin.
+    fecha_hora_creacion = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda ctx: _ms_a_fecha(ctx.get_current_parameters()["createdAt"]),
+        server_default=func.now(),
+    )
+    ultima_conexion = Column(DateTime(timezone=True), nullable=True)
+
+    @validates("lastLogin")
+    def _actualizar_ultima_conexion(self, _clave, valor):
+        if valor is not None:
+            self.ultima_conexion = _ms_a_fecha(valor)
+        return valor
 
     scores = relationship("ScoreModel", back_populates="user", cascade="all, delete-orphan")
     game_results = relationship("GameResultModel", back_populates="user", cascade="all, delete-orphan")

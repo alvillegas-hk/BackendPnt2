@@ -41,7 +41,8 @@ class AuthService:
             role=Role.JUGADOR,
             is_active=True,
             createdAt=now,
-            updatedAt=now
+            updatedAt=now,
+            lastLogin=now  # el registro ya deja la sesión iniciada
         )
 
         saved_user = self.user_repository.save(new_user)
