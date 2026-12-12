@@ -59,7 +59,8 @@ def main() -> None:
 
         for tabla in tablas:
             columnas_origen = {r[1] for r in origen.execute(f"PRAGMA table_info({tabla.name})")}
-            columnas = [c for c in tabla.columns if c.name in columnas_origen]
+            # numeroDeUsuario lo asigna PostgreSQL al insertar
+            columnas = [c for c in tabla.columns if c.name in columnas_origen and c.name != "numeroDeUsuario"]
             nombres = ", ".join(c.name for c in columnas)
 
             copiadas = 0

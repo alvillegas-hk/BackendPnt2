@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.main import app
@@ -316,11 +317,36 @@ class TestMigracionColumnas:
 
         with engine_viejo.begin() as conn:
             conn.execute(text('INSERT INTO users (id, "createdAt") VALUES (\'ultimo\', 500), (\'ultimo2\', 500)'))
-            numeros = dict(conn.execute(text("SELECT id, numero_usuario FROM users")).fetchall())
+            numeros = dict(conn.execute(text('SELECT id, "numeroDeUsuario" FROM users')).fetchall())
             vinculos = dict(conn.execute(text("SELECT id, session_id FROM scores")).fetchall())
         assert (numeros["viejo"], numeros["nuevo"]) == (1, 2)
         assert {numeros["ultimo"], numeros["ultimo2"]} == {3, 4}
         assert vinculos == {"s1": "p1", "s2": None, "s3": None, "s4": None}
+        engine_viejo.dispose()
+
+    def test_renombra_numero_usuario_y_conserva_los_numeros(self, tmp_path):
+        engine_viejo = create_engine(f"sqlite:///{tmp_path / 'viejo.db'}")
+        with engine_viejo.begin() as conn:
+            for sql in (
+                'CREATE TABLE users (id VARCHAR(26) PRIMARY KEY, "createdAt" BIGINT, "lastLogin" BIGINT, numero_usuario INTEGER)',
+                "CREATE UNIQUE INDEX ix_users_numero_usuario ON users (numero_usuario)",
+                "CREATE TRIGGER numerar_usuario AFTER INSERT ON users WHEN NEW.numero_usuario IS NULL BEGIN UPDATE users "
+                "SET numero_usuario = (SELECT COALESCE(MAX(numero_usuario), 0) + 1 FROM users) WHERE id = NEW.id; END",
+                "INSERT INTO users VALUES ('a', 1000, NULL, 7), ('b', 2000, NULL, 3)",
+            ):
+                conn.execute(text(sql))
+
+        _agregar_columnas_faltantes(engine_viejo)
+        _agregar_columnas_faltantes(engine_viejo)
+
+        with engine_viejo.begin() as conn:
+            conn.execute(text('INSERT INTO users (id, "createdAt") VALUES (\'c\', 3000)'))
+            columnas = {fila[1] for fila in conn.execute(text("PRAGMA table_info(users)"))}
+            numeros = dict(conn.execute(text('SELECT id, "numeroDeUsuario" FROM users')).fetchall())
+        assert "numero_usuario" not in columnas
+        assert numeros == {"a": 7, "b": 3, "c": 8}
+        with pytest.raises(IntegrityError), engine_viejo.begin() as conn:
+            conn.execute(text('UPDATE users SET "numeroDeUsuario" = 7 WHERE id = \'b\''))
         engine_viejo.dispose()
 
 

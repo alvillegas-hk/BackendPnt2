@@ -83,22 +83,36 @@ def _falta_columna(conn, tabla: str, columna: str) -> bool:
 
 
 def _agregar_numero_usuario(conn) -> None:
-    """Agrega users.numero_usuario y numera a los existentes por orden de creación."""
-    if not _falta_columna(conn, "users", "numero_usuario"):
+    """
+    Agrega users."numeroDeUsuario" y numera a los existentes por orden de creación.
+    Si la base todavía tiene el nombre anterior (numero_usuario), lo renombra y conserva los números.
+    """
+    if not _falta_columna(conn, "users", "numeroDeUsuario"):
         return
-    conn.execute(text("ALTER TABLE users ADD COLUMN numero_usuario INTEGER"))
-    conn.execute(text(
-        'UPDATE users SET numero_usuario = (SELECT o.numero FROM '
-        '(SELECT id, ROW_NUMBER() OVER (ORDER BY "createdAt", id) AS numero FROM users) o WHERE o.id = users.id)'
-    ))
-    conn.execute(text("CREATE UNIQUE INDEX ix_users_numero_usuario ON users (numero_usuario)"))
-    if conn.dialect.name == "postgresql":
-        conn.execute(text(NUMERAR_USUARIOS_POSTGRES))
-        conn.execute(text(
-            "SELECT setval(pg_get_serial_sequence('users', 'numero_usuario'), "
-            "COALESCE(MAX(numero_usuario), 0) + 1, false) FROM users"
-        ))
+    es_postgres = conn.dialect.name == "postgresql"
+
+    if "numero_usuario" in {c["name"] for c in inspect(conn).get_columns("users")}:
+        if not es_postgres:
+            conn.execute(text("DROP TRIGGER IF EXISTS numerar_usuario"))
+        conn.execute(text("DROP INDEX IF EXISTS ix_users_numero_usuario"))
+        conn.execute(text('ALTER TABLE users RENAME COLUMN numero_usuario TO "numeroDeUsuario"'))
+        if es_postgres:
+            conn.execute(text('ALTER TABLE users ALTER COLUMN "numeroDeUsuario" SET GENERATED ALWAYS'))
     else:
+        conn.execute(text('ALTER TABLE users ADD COLUMN "numeroDeUsuario" INTEGER'))
+        conn.execute(text(
+            'UPDATE users SET "numeroDeUsuario" = (SELECT o.numero FROM '
+            '(SELECT id, ROW_NUMBER() OVER (ORDER BY "createdAt", id) AS numero FROM users) o WHERE o.id = users.id)'
+        ))
+        if es_postgres:
+            conn.execute(text(NUMERAR_USUARIOS_POSTGRES))
+            conn.execute(text(
+                "SELECT setval(pg_get_serial_sequence('users', 'numeroDeUsuario'), "
+                'COALESCE(MAX("numeroDeUsuario"), 0) + 1, false) FROM users'
+            ))
+
+    conn.execute(text('CREATE UNIQUE INDEX "ix_users_numeroDeUsuario" ON users ("numeroDeUsuario")'))
+    if not es_postgres:
         conn.execute(text(NUMERAR_USUARIOS_SQLITE))
 
 

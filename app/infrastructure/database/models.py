@@ -33,7 +33,7 @@ class UserModel(Base):
     )
     ultima_conexion = Column(DateTime(timezone=True), nullable=True)
     # Número correlativo legible (1, 2, 3...). Lo asigna la base; la clave sigue siendo id.
-    numero_usuario = Column(Integer, server_default=FetchedValue(), unique=True, index=True)
+    numeroDeUsuario = Column(Integer, server_default=FetchedValue(), unique=True, index=True)
 
     @validates("lastLogin")
     def _actualizar_ultima_conexion(self, _clave, valor):
