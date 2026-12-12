@@ -1,7 +1,13 @@
+from collections import Counter
+
 from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.orm import sessionmaker, Session
 from app.infrastructure.config.settings import get_settings
-from app.shared.infrastructure.database.models import Base
+from app.shared.infrastructure.database.models import (
+    Base,
+    NUMERAR_USUARIOS_POSTGRES,
+    NUMERAR_USUARIOS_SQLITE,
+)
 
 settings = get_settings()
 
@@ -62,6 +68,66 @@ def _agregar_fechas_usuarios(conn) -> None:
         ))
 
 
+def _falta_columna(conn, tabla: str, columna: str) -> bool:
+    def falta() -> bool:
+        inspector = inspect(conn)
+        return inspector.has_table(tabla) and columna not in {c["name"] for c in inspector.get_columns(tabla)}
+
+    if not falta():
+        return False
+    if conn.dialect.name == "postgresql":
+        # Si arrancan varias instancias a la vez, migra una sola: las demás esperan y vuelven a mirar.
+        conn.execute(text("SELECT pg_advisory_xact_lock(20261212)"))
+        return falta()
+    return True
+
+
+def _agregar_numero_usuario(conn) -> None:
+    """Agrega users.numero_usuario y numera a los existentes por orden de creación."""
+    if not _falta_columna(conn, "users", "numero_usuario"):
+        return
+    conn.execute(text("ALTER TABLE users ADD COLUMN numero_usuario INTEGER"))
+    conn.execute(text(
+        'UPDATE users SET numero_usuario = (SELECT o.numero FROM '
+        '(SELECT id, ROW_NUMBER() OVER (ORDER BY "createdAt", id) AS numero FROM users) o WHERE o.id = users.id)'
+    ))
+    conn.execute(text("CREATE UNIQUE INDEX ix_users_numero_usuario ON users (numero_usuario)"))
+    if conn.dialect.name == "postgresql":
+        conn.execute(text(NUMERAR_USUARIOS_POSTGRES))
+        conn.execute(text(
+            "SELECT setval(pg_get_serial_sequence('users', 'numero_usuario'), "
+            "COALESCE(MAX(numero_usuario), 0) + 1, false) FROM users"
+        ))
+    else:
+        conn.execute(text(NUMERAR_USUARIOS_SQLITE))
+
+
+def _vincular_scores_con_sesiones(conn) -> None:
+    """
+    Agrega scores.session_id y vincula los scores existentes con su partida. Al terminar una partida
+    se guardan el mismo usuario, puntos y hora en ambas tablas: solo se vincula si la coincidencia
+    es exacta y única. El resto queda en NULL.
+    """
+    if not _falta_columna(conn, "scores", "session_id"):
+        return
+    conn.execute(text(
+        "ALTER TABLE scores ADD COLUMN session_id VARCHAR(26) REFERENCES game_sessions(id) ON DELETE RESTRICT"
+    ))
+    pares = conn.execute(text(
+        'SELECT sc.id, gs.id FROM scores sc JOIN game_sessions gs ON gs.user_id = sc.user_id '
+        'AND gs.puntos_totales = sc.puntos AND gs."terminadaAt" = sc.fecha WHERE gs.estado = \'terminada\''
+    )).fetchall()
+    por_score = Counter(score_id for score_id, _ in pares)
+    por_sesion = Counter(session_id for _, session_id in pares)
+    unicos = [
+        {"score_id": score_id, "session_id": session_id} for score_id, session_id in pares
+        if por_score[score_id] == 1 and por_sesion[session_id] == 1
+    ]
+    if unicos:
+        conn.execute(text("UPDATE scores SET session_id = :session_id WHERE id = :score_id"), unicos)
+    conn.execute(text("CREATE UNIQUE INDEX ix_scores_session_id ON scores (session_id)"))
+
+
 def _agregar_columnas_faltantes(engine) -> None:
     """
     create_all no agrega columnas a tablas existentes. Agrega las columnas
@@ -101,6 +167,8 @@ def _agregar_columnas_faltantes(engine) -> None:
                     conn.execute(text(f"ALTER TABLE {tabla} ADD COLUMN IF NOT EXISTS {nombre} {tipo}"))
 
         _agregar_fechas_usuarios(conn)
+        _agregar_numero_usuario(conn)
+        _vincular_scores_con_sesiones(conn)
 
 
 _agregar_columnas_faltantes(engine)

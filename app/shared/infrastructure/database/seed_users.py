@@ -124,6 +124,7 @@ def _simular_partida(rng: random.Random, db, user_id: str, precision: float, aho
     db.add(ScoreModel(
         id=str(ULID()),
         user_id=user_id,
+        session_id=session_id,
         puntos=puntos_totales,
         juego="birds_game",
         fecha=fin,

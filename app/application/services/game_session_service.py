@@ -140,6 +140,7 @@ class GameSessionService:
             score = ScoreModel(
                 id=score_id,
                 user_id=sesion.user_id,
+                session_id=sesion.id,
                 puntos=puntos_totales,
                 juego="birds_game",
                 fecha=timestamp,

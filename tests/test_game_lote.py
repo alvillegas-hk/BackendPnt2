@@ -17,7 +17,7 @@ from sqlalchemy.orm import sessionmaker
 from app.main import app
 from app.game_context.application.services.inaturalist_service import Ave, INaturalistService
 from app.shared.infrastructure.database.database import _agregar_columnas_faltantes, get_db
-from app.shared.infrastructure.database.models import Base, GameSessionModel
+from app.shared.infrastructure.database.models import Base, GameSessionModel, ScoreModel
 
 
 # TEST_DATABASE_URL debe apuntar a una base de pruebas, nunca a la de producción.
@@ -293,3 +293,45 @@ class TestMigracionColumnas:
             (creada, None),
         ]
         engine_viejo.dispose()
+
+    def test_numera_usuarios_y_vincula_scores_existentes(self, tmp_path):
+        engine_viejo = create_engine(f"sqlite:///{tmp_path / 'viejo.db'}")
+        with engine_viejo.begin() as conn:
+            for sql in (
+                'CREATE TABLE users (id VARCHAR(26) PRIMARY KEY, "createdAt" BIGINT, "lastLogin" BIGINT)',
+                'CREATE TABLE game_sessions (id VARCHAR(26) PRIMARY KEY, user_id VARCHAR(26), estado VARCHAR(50), '
+                'puntos_totales INTEGER, "terminadaAt" BIGINT)',
+                "CREATE TABLE scores (id VARCHAR(26) PRIMARY KEY, user_id VARCHAR(26), puntos INTEGER, fecha BIGINT)",
+                "INSERT INTO users VALUES ('nuevo', 2000, NULL), ('viejo', 1000, NULL)",
+                # p1 coincide con s1; p2 y p3 son ambiguas entre sí; s4 no tiene partida
+                "INSERT INTO game_sessions VALUES ('p1', 'viejo', 'terminada', 50, 10), "
+                "('p2', 'viejo', 'terminada', 0, 20), ('p3', 'viejo', 'terminada', 0, 20)",
+                "INSERT INTO scores VALUES ('s1', 'viejo', 50, 10), ('s2', 'viejo', 0, 20), "
+                "('s3', 'viejo', 0, 20), ('s4', 'nuevo', 50, 10)",
+            ):
+                conn.execute(text(sql))
+
+        _agregar_columnas_faltantes(engine_viejo)
+        _agregar_columnas_faltantes(engine_viejo)
+
+        with engine_viejo.begin() as conn:
+            conn.execute(text('INSERT INTO users (id, "createdAt") VALUES (\'ultimo\', 500), (\'ultimo2\', 500)'))
+            numeros = dict(conn.execute(text("SELECT id, numero_usuario FROM users")).fetchall())
+            vinculos = dict(conn.execute(text("SELECT id, session_id FROM scores")).fetchall())
+        assert (numeros["viejo"], numeros["nuevo"]) == (1, 2)
+        assert {numeros["ultimo"], numeros["ultimo2"]} == {3, 4}
+        assert vinculos == {"s1": "p1", "s2": None, "s3": None, "s4": None}
+        engine_viejo.dispose()
+
+
+class TestScoreVinculado:
+
+    def test_terminar_guarda_la_partida_en_el_score(self, auth_headers):
+        session_id = _iniciar(auth_headers)
+        assert client.post("/api/inaturalist/juego/terminar", headers=auth_headers).status_code == 200
+
+        db = TestingSessionLocal()
+        try:
+            assert [s.session_id for s in db.query(ScoreModel).all()] == [session_id]
+        finally:
+            db.close()

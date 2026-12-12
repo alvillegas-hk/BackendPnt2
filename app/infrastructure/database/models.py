@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, BigInteger, Boolean, ForeignKey, DateTime, Text, func
+from sqlalchemy import Column, String, Integer, BigInteger, Boolean, ForeignKey, DateTime, FetchedValue, Text, func
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship, validates
 from datetime import datetime, timezone
@@ -32,6 +32,8 @@ class UserModel(Base):
         server_default=func.now(),
     )
     ultima_conexion = Column(DateTime(timezone=True), nullable=True)
+    # Número correlativo legible (1, 2, 3...). Lo asigna la base; la clave sigue siendo id.
+    numero_usuario = Column(Integer, server_default=FetchedValue(), unique=True, index=True)
 
     @validates("lastLogin")
     def _actualizar_ultima_conexion(self, _clave, valor):
@@ -49,12 +51,17 @@ class ScoreModel(Base):
 
     id = Column(String(26), primary_key=True)
     user_id = Column(String(26), ForeignKey("users.id"), nullable=False, index=True)
+    # Partida de la que salió el puntaje (una partida genera un solo score)
+    session_id = Column(
+        String(26), ForeignKey("game_sessions.id", ondelete="RESTRICT"), nullable=True, unique=True, index=True
+    )
     puntos = Column(Integer, nullable=False)
     juego = Column(String(255), nullable=False)
     fecha = Column(BigInteger, nullable=False)
     createdAt = Column(BigInteger, nullable=False)
 
     user = relationship("UserModel", back_populates="scores")
+    session = relationship("GameSessionModel")
 
 
 class GameResultModel(Base):
